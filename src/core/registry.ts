@@ -69,17 +69,10 @@ function parse_portable_registry(data: unknown): ServerRegistry {
 	return validate_server_registry({
 		version: 3,
 		servers: data.servers.map((server) => {
-			if (!is_object(server)) {
+			if (!is_object(server) || typeof server.name !== 'string') {
 				throw new Error('Invalid server registry entry');
 			}
-			if (typeof server.transport === 'string') {
-				if (typeof server.name !== 'string') {
-					throw new Error('Invalid server registry entry');
-				}
-				return normalize_mcp_server(server.name, server);
-			}
-			const legacy = validate_mcp_server(server);
-			return mcp_server_to_portable(legacy);
+			return normalize_mcp_server(server.name, server);
 		}),
 	});
 }
