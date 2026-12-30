@@ -50,6 +50,38 @@ describe('registry_install_config', () => {
 		});
 	});
 
+	it('appends package arguments after the pinned npm spec', () => {
+		const server = entry();
+		server.packages[0].packageArguments = [
+			{ type: 'positional', value: '--mcp' },
+			{ type: 'named', name: '--label', value: 'two words' },
+			{ type: 'named', name: '--optional' },
+		];
+		expect(registry_install_config(server).server.args).toEqual([
+			'--verbose',
+			'-y',
+			'@example/server@2.3.4',
+			'--mcp',
+			'--label=two words',
+		]);
+	});
+
+	it('rejects unresolved and nonliteral package arguments', () => {
+		const server = entry();
+		for (const input of [
+			{ isRequired: true },
+			{ isSecret: true, value: 'sensitive' },
+			{ variables: { dir: {} }, value: '{dir}' },
+		]) {
+			server.packages[0].packageArguments = [
+				{ type: 'positional', ...input },
+			];
+			expect(() => registry_install_config(server)).toThrow(
+				/package argument/,
+			);
+		}
+	});
+
 	it('rejects required runtime inputs it cannot resolve', () => {
 		const server = entry();
 		server.packages[0].runtimeArguments = [

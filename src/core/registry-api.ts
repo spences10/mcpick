@@ -11,7 +11,7 @@
  *       packages?: [{
  *         registryType ('npm'|'oci'|...), identifier, version,
  *         runtimeHint?, transport?, runtimeArguments?,
- *         environmentVariables?,
+ *         packageArguments?, environmentVariables?,
  *       }],
  *       remotes?: [{ type, url, headers? }],
  *     },
@@ -35,18 +35,23 @@ const REGISTRY_BASE_URL =
 	'https://registry.modelcontextprotocol.io';
 const REQUEST_TIMEOUT_MS = 10_000;
 
+interface RegistryArgument {
+	type: string;
+	name?: string;
+	value?: string;
+	isRequired?: boolean;
+	isSecret?: boolean;
+	variables?: Record<string, unknown>;
+}
+
 export interface RegistryPackage {
 	registryType: string;
 	identifier: string;
 	version?: string;
 	runtimeHint?: string;
 	transport?: { type: string };
-	runtimeArguments?: Array<{
-		type: string;
-		name?: string;
-		value?: string;
-		isRequired?: boolean;
-	}>;
+	runtimeArguments?: RegistryArgument[];
+	packageArguments?: RegistryArgument[];
 	environmentVariables?: Array<{
 		name: string;
 		description?: string;

@@ -10,14 +10,29 @@ export interface RegistryInstall {
 	secret_env: string[];
 }
 
-function literal_runtime_arguments(pkg: RegistryPackage): string[] {
-	return (pkg.runtimeArguments ?? []).flatMap((argument) => {
+function literal_arguments(
+	pkg: RegistryPackage,
+	kind: 'runtime' | 'package',
+): string[] {
+	const args =
+		kind === 'runtime' ? pkg.runtimeArguments : pkg.packageArguments;
+	return (args ?? []).flatMap((argument) => {
 		if (argument.isRequired && typeof argument.value !== 'string') {
 			throw new Error(
-				`Registry package '${pkg.identifier}' requires runtime argument '${argument.name ?? 'positional argument'}', which mcpick cannot resolve automatically.`,
+				`Registry package '${pkg.identifier}' requires ${kind} argument '${argument.name ?? 'positional argument'}', which mcpick cannot resolve automatically.`,
 			);
 		}
 		if (typeof argument.value !== 'string') return [];
+		// Package arguments go into the preview and the client config.
+		if (
+			kind === 'package' &&
+			(argument.isSecret ||
+				Object.keys(argument.variables ?? {}).length > 0)
+		) {
+			throw new Error(
+				'Cannot install secret or templated package arguments automatically.',
+			);
+		}
 		if (argument.type === 'named' && argument.name) {
 			return [`${argument.name}=${argument.value}`];
 		}
@@ -54,7 +69,8 @@ export function registry_install_config(
 	);
 	const package_spec = `${pkg.identifier}@${pkg.version}`;
 	const command = pkg.runtimeHint ?? 'npx';
-	const runtime_args = literal_runtime_arguments(pkg);
+	const runtime_args = literal_arguments(pkg, 'runtime');
+	const package_args = literal_arguments(pkg, 'package');
 	const yes_args =
 		command === 'npx' && !runtime_args.includes('-y') ? ['-y'] : [];
 	return {
@@ -62,7 +78,12 @@ export function registry_install_config(
 			name: entry.name,
 			transport: 'stdio',
 			command,
-			args: [...runtime_args, ...yes_args, package_spec],
+			args: [
+				...runtime_args,
+				...yes_args,
+				package_spec,
+				...package_args,
+			],
 			...(Object.keys(env).length > 0 ? { env } : {}),
 			...(entry.description
 				? { description: entry.description }

@@ -244,14 +244,30 @@ describe('--dry-run mutations', () => {
 		expect(await backup_files(ctx)).toEqual([]);
 	});
 
-	it('add --from-registry produces a pinned dry-run preview', async () => {
+	it('shows the registry command in search and dry-run', async () => {
 		const ctx = await fixture();
-		await write_cursor_config(ctx, {});
+		const config_path = await write_cursor_config(ctx, {});
+		const before = await readFile(config_path, 'utf-8');
 		const server = createServer((_request, response) => {
 			response.setHeader('content-type', 'application/json');
 			response.end(
 				JSON.stringify({
 					servers: [
+						{
+							server: {
+								name: 'io.example/needs-input',
+								packages: [
+									{
+										registryType: 'npm',
+										identifier: '@example/needs-input',
+										version: '1.0.0',
+										packageArguments: [
+											{ type: 'positional', isRequired: true },
+										],
+									},
+								],
+							},
+						},
 						{
 							server: {
 								name: 'io.example/registry-server',
@@ -264,6 +280,9 @@ describe('--dry-run mutations', () => {
 										version: '1.2.3',
 										runtimeHint: 'npx',
 										transport: { type: 'stdio' },
+										packageArguments: [
+											{ type: 'positional', value: '--mcp' },
+										],
 									},
 								],
 							},
@@ -281,8 +300,18 @@ describe('--dry-run mutations', () => {
 			server.listen(0, '127.0.0.1', resolve_listen),
 		);
 		const address = server.address() as AddressInfo;
+		const env = {
+			MCPICK_REGISTRY_URL: `http://127.0.0.1:${address.port}`,
+		};
 
 		try {
+			const search = await run_cli(ctx, ['search', 'example'], env);
+			expect(search.status, search.stderr).toBe(0);
+			expect(search.stdout).toContain(
+				'install: npx -y @example/server@1.2.3 --mcp',
+			);
+			expect(search.stdout).not.toContain('@example/needs-input');
+
 			const result = await run_cli(
 				ctx,
 				[
@@ -296,9 +325,7 @@ describe('--dry-run mutations', () => {
 					'--dry-run',
 					'--json',
 				],
-				{
-					MCPICK_REGISTRY_URL: `http://127.0.0.1:${address.port}`,
-				},
+				env,
 			);
 
 			expect(result.status, result.stderr).toBe(0);
@@ -306,6 +333,8 @@ describe('--dry-run mutations', () => {
 			expect(payload.dry_run).toBe(true);
 			expect(payload.diff).toContain('@example/server@1.2.3');
 			expect(payload.diff).toContain('io.example/registry-server');
+			expect(payload.diff).toContain('--mcp');
+			expect(await readFile(config_path, 'utf-8')).toBe(before);
 		} finally {
 			await new Promise<void>((resolve_close, reject_close) =>
 				server.close((err) =>
