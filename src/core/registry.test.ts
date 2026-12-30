@@ -80,6 +80,54 @@ describe('server registry', () => {
 		);
 	});
 
+	it('migrates legacy command-type registry entries as stdio without rewriting them', async () => {
+		const claude_dir = await temp_claude_dir();
+		const registry_path = join(claude_dir, 'mcpick', 'servers.json');
+		const legacy_content = JSON.stringify({
+			version: 1,
+			servers: [
+				{
+					name: 'dev',
+					type: 'command',
+					command: 'npx',
+					args: ['-y', 'example-mcp'],
+				},
+				{
+					name: 'local',
+					type: 'stdio',
+					command: 'node',
+					args: ['server.js'],
+					env: { DEBUG: '1' },
+				},
+			],
+		});
+		await writeFile(registry_path, legacy_content);
+
+		const registry = await read_server_registry();
+
+		expect(registry).toEqual({
+			version: 3,
+			servers: [
+				{
+					name: 'dev',
+					transport: 'stdio',
+					command: 'npx',
+					args: ['-y', 'example-mcp'],
+				},
+				{
+					name: 'local',
+					transport: 'stdio',
+					command: 'node',
+					args: ['server.js'],
+					env: { DEBUG: '1' },
+				},
+			],
+		});
+		expect(await readFile(registry_path, 'utf-8')).toBe(
+			legacy_content,
+		);
+	});
+
 	it('does not create a missing registry while reading', async () => {
 		const claude_dir = await temp_claude_dir();
 		const registry_path = join(claude_dir, 'mcpick', 'servers.json');
