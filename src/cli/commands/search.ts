@@ -1,41 +1,59 @@
 import { defineCommand } from 'citty';
 import {
-	RegistryPackage,
-	RegistryServer,
+	type RegistryServer,
 	search_registry,
 } from '../../core/registry-api.js';
+import { registry_install_config } from '../../core/registry-install.js';
+import { redact_text } from '../../utils/redact.js';
 import { error, output } from '../output.js';
 
-/**
- * Pick the most useful install hint: an npm package with a runtime
- * hint beats everything else. Result feeds a future `add
- * --from-registry` flow, so keep it machine-readable.
- */
-function install_hint(
-	packages: RegistryPackage[],
-): { command: string; package: RegistryPackage } | undefined {
+function npm_command(entry: RegistryServer): string {
+	const review = '⚠ review npm package settings before installing';
+	try {
+		const { server, required_env } = registry_install_config(entry);
+		// Only join simple words that need no shell-specific quoting.
+		const words = [server.command ?? '', ...(server.args ?? [])];
+		if (
+			required_env.length ||
+			entry.packages.some((pkg) =>
+				pkg.runtimeArguments?.some((arg) => arg.isSecret),
+			) ||
+			!words.every((word) => /^[\w@./:+=-]+$/.test(word))
+		) {
+			return review;
+		}
+		const command = words.join(' ');
+		return redact_text(command) === command ? command : review;
+	} catch {
+		// An unsupported entry must not hide other search results.
+		return review;
+	}
+}
+
+function install_hint(entry: RegistryServer): string {
+	const { packages } = entry;
 	const npm = packages.find((pkg) => pkg.registryType === 'npm');
 	const selected = npm ?? packages[0];
-	if (!selected) return undefined;
+	if (!selected) return '⚠ no package published';
 	const version = selected.version ? `@${selected.version}` : '';
 	switch (selected.registryType) {
 		case 'npm': {
+			if (
+				packages.some(
+					(pkg) =>
+						pkg.registryType === 'npm' &&
+						pkg.packageArguments?.length,
+				)
+			) {
+				return npm_command(entry);
+			}
 			const runner = selected.runtimeHint ?? 'npx';
-			return {
-				command: `${runner} -y ${selected.identifier}${version}`,
-				package: selected,
-			};
+			return `${runner} -y ${selected.identifier}${version}`;
 		}
 		case 'oci':
-			return {
-				command: `docker run ${selected.identifier}`,
-				package: selected,
-			};
+			return `docker run ${selected.identifier}`;
 		default:
-			return {
-				command: `${selected.registryType}: ${selected.identifier}${version}`,
-				package: selected,
-			};
+			return `${selected.registryType}: ${selected.identifier}${version}`;
 	}
 }
 
@@ -57,12 +75,7 @@ function format_human(server: RegistryServer): string {
 			: '  source: ⚠ no source repo linked',
 	);
 	lines.push(`  published: ${format_date(server.published_at)}`);
-	const hint = install_hint(server.packages);
-	if (hint) {
-		lines.push(`  install: ${hint.command}`);
-	} else {
-		lines.push('  install: ⚠ no package published');
-	}
+	lines.push(`  install: ${install_hint(server)}`);
 	return lines.join('\n');
 }
 
